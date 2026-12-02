@@ -3,6 +3,8 @@
 export SYSTEM_NAME="$(uname -s | tr '[:upper:]' '[:lower:]')"
 export NETRC_BIN="build/$SYSTEM_NAME/netrc-amd64"
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   touch "$HOME/.netrc"
   mv "$HOME/.netrc" "$HOME/.netrc-bak"
@@ -22,6 +24,184 @@ teardown() {
 
   run $NETRC_BIN --version
   assert_success
+}
+
+@test "[cli] help" {
+  run $NETRC_BIN --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  for cmd in get list rename set unset version; do
+    [[ "$output" == *"  $cmd "* ]]
+  done
+
+  for cmd in get list rename set unset; do
+    run $NETRC_BIN help "$cmd"
+    echo "output: $output"
+    echo "status: $status"
+    [[ "$status" -eq 0 ]]
+    [[ "$output" == *"netrc $cmd [flags]"* ]]
+  done
+}
+
+@test "[cli] get --help" {
+  run $NETRC_BIN get --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"netrc get [flags] <name>"* ]]
+  for flag in --netrc-file --field --format --no-color --quiet; do
+    [[ "$output" == *"$flag "* ]]
+  done
+}
+
+@test "[cli] list --help" {
+  run $NETRC_BIN list --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  for flag in --netrc-file --format --with-fields --include-default --no-color --quiet; do
+    [[ "$output" == *"$flag "* ]]
+  done
+}
+
+@test "[cli] rename --help" {
+  run $NETRC_BIN rename --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"netrc rename [flags] <old-name> <new-name>"* ]]
+  for flag in --netrc-file --force --no-color --quiet; do
+    [[ "$output" == *"$flag "* ]]
+  done
+}
+
+@test "[cli] set --help" {
+  run $NETRC_BIN set --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"netrc set [flags] <name> <login> <password> [account]"* ]]
+  for flag in --netrc-file --stdin --login --password --account --no-color --quiet; do
+    [[ "$output" == *"$flag "* ]]
+  done
+}
+
+@test "[cli] unset --help" {
+  run $NETRC_BIN unset --help
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"netrc unset [flags] <name>"* ]]
+  for flag in --netrc-file --no-color --quiet; do
+    [[ "$output" == *"$flag "* ]]
+  done
+}
+
+@test "[cli] commands accept existing flags" {
+  local missing="$BATS_TEST_TMPDIR/nonexistent/dir/.netrc"
+
+  run $NETRC_BIN get heroku.com --field login --field password --format json --quiet --no-color --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+
+  run $NETRC_BIN list --format json --with-fields --include-default --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+
+  run $NETRC_BIN rename heroku.com new.example.com --force --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+
+  run $NETRC_BIN set github.com --login user --password pw --account acct --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+
+  run bash -c "echo 'pw' | $NETRC_BIN set github.com user --stdin acct --netrc-file '$missing'"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+
+  run $NETRC_BIN unset github.com --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No such file or directory"* ]]
+}
+
+@test "[cli] usage errors" {
+  run $NETRC_BIN get --nonexistent-flag
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"unknown flag"* ]]
+
+  run $NETRC_BIN
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"USAGE"* ]]
+
+  run -127 $NETRC_BIN nonexistent-command
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 127 ]]
+}
+
+@test "[cli] FORCE_COLOR colors output" {
+  FORCE_COLOR=1 run $NETRC_BIN unset github.com --netrc-file "$BATS_TEST_TMPDIR/nonexistent/dir/.netrc"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *$'\e['* ]]
+}
+
+@test "[cli] --no-color disables colors" {
+  local missing="$BATS_TEST_TMPDIR/nonexistent/dir/.netrc"
+
+  FORCE_COLOR=1 run $NETRC_BIN unset github.com --no-color --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+
+  FORCE_COLOR=1 run $NETRC_BIN --no-color unset github.com --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+
+  FORCE_COLOR=1 NO_COLOR=1 run $NETRC_BIN unset github.com --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+
+  FORCE_COLOR=1 NETRC_NO_COLOR=1 run $NETRC_BIN unset github.com --netrc-file "$missing"
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+}
+
+@test "[cli] --quiet keeps warnings" {
+  run cp "fixtures/valid/github.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN rename heroku.com github.com --force --quiet
+  echo "output: $output"
+  echo "status: $status"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"Warning: overwriting existing machine 'github.com'"* ]]
 }
 
 @test "(get) no netrc" {
