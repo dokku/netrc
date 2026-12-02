@@ -3,7 +3,6 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/jdxcode/netrc"
@@ -17,6 +16,8 @@ var defaultGetFields = []string{"login", "password"}
 
 type GetCommand struct {
 	command.Meta
+
+	flags *pflag.FlagSet
 }
 
 func (c *GetCommand) Help() string {
@@ -44,13 +45,24 @@ func (c *GetCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
 }
 
-func (c *GetCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"Get an entry from the .netrc file":             fmt.Sprintf("%s %s github.com", appName, c.Name()),
-		"Get a single field":                            fmt.Sprintf("%s %s github.com --field password", appName, c.Name()),
-		"Get specific fields as JSON":                   fmt.Sprintf("%s %s github.com --field login --field password --format json", appName, c.Name()),
-		"Get fields as eval-safe shell variable assigns": fmt.Sprintf("%s %s github.com --format shell", appName, c.Name()),
+func (c *GetCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "Get an entry from the .netrc file",
+			Command:     fmt.Sprintf("%s %s github.com", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Get a single field",
+			Command:     fmt.Sprintf("%s %s github.com --field password", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Get specific fields as JSON",
+			Command:     fmt.Sprintf("%s %s github.com --field login --field password --format json", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Get fields as eval-safe shell variable assigns",
+			Command:     fmt.Sprintf("%s %s github.com --format shell", c.AppName(), c.Name()),
+		},
 	}
 }
 
@@ -59,6 +71,7 @@ func (c *GetCommand) FlagSet() *pflag.FlagSet {
 	fs.String("netrc-file", "", "path to the netrc file (overrides $NETRC and ~/.netrc)")
 	fs.StringArray("field", []string{}, "field to output (login, password, account); repeatable")
 	fs.String("format", "text", "output format: text, json, or shell")
+	c.flags = fs
 	return fs
 }
 
@@ -66,82 +79,62 @@ func (c *GetCommand) Name() string {
 	return "get"
 }
 
-func (c *GetCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
-}
-
 func (c *GetCommand) Synopsis() string {
 	return "Get an entry from the .netrc file"
 }
 
 func (c *GetCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
+	return command.Execute(c, args, c.run)
+}
 
-	arguments, err := c.ParsedArguments(flags.Args())
-	if err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
-
+func (c *GetCommand) run(arguments map[string]command.Argument) error {
 	name := arguments["name"].StringValue()
 
-	netrcFlag, _ := flags.GetString("netrc-file")
+	netrcFlag, _ := c.flags.GetString("netrc-file")
 	netrcFile, err := resolveNetrcPath(netrcFlag)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 	if err := ensureNetrcExists(netrcFile); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	n, err := netrc.Parse(netrcFile)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	machine := n.Machine(name)
 	if machine == nil {
-		c.Ui.Error(fmt.Sprintf("Invalid machine '%v' specified", name))
-		return 1
+		return fmt.Errorf("Invalid machine '%v' specified", name)
 	}
 
-	format, _ := flags.GetString("format")
+	format, _ := c.flags.GetString("format")
 	if format != "text" && format != "json" && format != "shell" {
-		c.Ui.Error(fmt.Sprintf("Invalid format '%s' specified, must be 'text', 'json', or 'shell'", format))
-		return 1
+		return fmt.Errorf("Invalid format '%s' specified, must be 'text', 'json', or 'shell'", format)
 	}
 
-	fields, _ := flags.GetStringArray("field")
+	fields, _ := c.flags.GetStringArray("field")
 	userSuppliedFields := len(fields) > 0
 	if !userSuppliedFields {
 		fields = defaultGetFields
 	}
 	for _, f := range fields {
 		if !isValidGetField(f) {
-			c.Ui.Error(fmt.Sprintf("Invalid field '%s' specified, must be one of 'login', 'password', 'account'", f))
-			return 1
+			return fmt.Errorf("Invalid field '%s' specified, must be one of 'login', 'password', 'account'", f)
 		}
 	}
 
 	if format == "text" && !userSuppliedFields {
 		c.Ui.Output(fmt.Sprintf("%s:%s", machine.Get("login"), machine.Get("password")))
-		return 0
+		return nil
 	}
 
 	switch format {
 	case "json":
 		out, err := renderGetJSON(machine, fields)
 		if err != nil {
-			c.Ui.Error(err.Error())
-			return 1
+			return err
 		}
 		c.Ui.Output(out)
 	case "shell":
@@ -150,7 +143,7 @@ func (c *GetCommand) Run(args []string) int {
 		c.Ui.Output(renderGetText(machine, fields))
 	}
 
-	return 0
+	return nil
 }
 
 func isValidGetField(f string) bool {

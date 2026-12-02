@@ -3,7 +3,6 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/jdxcode/netrc"
@@ -14,6 +13,8 @@ import (
 
 type ListCommand struct {
 	command.Meta
+
+	flags *pflag.FlagSet
 }
 
 type machineEntry struct {
@@ -42,11 +43,16 @@ func (c *ListCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
 }
 
-func (c *ListCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"List all machines in the .netrc file":              fmt.Sprintf("%s %s", appName, c.Name()),
-		"List machines including the default block as JSON": fmt.Sprintf("%s %s --include-default --format json", appName, c.Name()),
+func (c *ListCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "List all machines in the .netrc file",
+			Command:     fmt.Sprintf("%s %s", c.AppName(), c.Name()),
+		},
+		{
+			Description: "List machines including the default block as JSON",
+			Command:     fmt.Sprintf("%s %s --include-default --format json", c.AppName(), c.Name()),
+		},
 	}
 }
 
@@ -56,6 +62,7 @@ func (c *ListCommand) FlagSet() *pflag.FlagSet {
 	fs.String("format", "text", "output format: text or json")
 	fs.Bool("with-fields", false, "include login/password/account for each machine")
 	fs.Bool("include-default", false, "include the default block in the output")
+	c.flags = fs
 	return fs
 }
 
@@ -63,51 +70,35 @@ func (c *ListCommand) Name() string {
 	return "list"
 }
 
-func (c *ListCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
-}
-
 func (c *ListCommand) Synopsis() string {
 	return "List machines in the .netrc file"
 }
 
 func (c *ListCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
+	return command.Execute(c, args, c.run)
+}
 
-	if _, err := c.ParsedArguments(flags.Args()); err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
-
-	format, _ := flags.GetString("format")
+func (c *ListCommand) run(arguments map[string]command.Argument) error {
+	format, _ := c.flags.GetString("format")
 	if format != "text" && format != "json" {
-		c.Ui.Error(fmt.Sprintf("Invalid format '%s' specified, must be 'text' or 'json'", format))
-		return 1
+		return fmt.Errorf("Invalid format '%s' specified, must be 'text' or 'json'", format)
 	}
 
-	withFields, _ := flags.GetBool("with-fields")
-	includeDefault, _ := flags.GetBool("include-default")
+	withFields, _ := c.flags.GetBool("with-fields")
+	includeDefault, _ := c.flags.GetBool("include-default")
 
-	netrcFlag, _ := flags.GetString("netrc-file")
+	netrcFlag, _ := c.flags.GetString("netrc-file")
 	netrcFile, err := resolveNetrcPath(netrcFlag)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 	if err := ensureNetrcExists(netrcFile); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	n, err := netrc.Parse(netrcFile)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	machines := make([]*netrc.Machine, 0, len(n.Machines()))
@@ -121,17 +112,16 @@ func (c *ListCommand) Run(args []string) int {
 	if format == "json" {
 		out, err := renderJSON(machines, withFields)
 		if err != nil {
-			c.Ui.Error(err.Error())
-			return 1
+			return err
 		}
 		c.Ui.Output(out)
-		return 0
+		return nil
 	}
 
 	if out := renderText(machines, withFields); out != "" {
 		c.Ui.Output(out)
 	}
-	return 0
+	return nil
 }
 
 func renderText(machines []*netrc.Machine, withFields bool) string {

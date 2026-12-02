@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,13 +15,27 @@ import (
 
 type SetCommand struct {
 	command.Meta
+
+	flags *pflag.FlagSet
 }
 
 func (c *SetCommand) Help() string {
 	return command.CommandHelp(c)
 }
 
+// Arguments returns the positional arguments, which depend on the flags
+// once they have been parsed: only the name in flag mode, and no password
+// positional in stdin mode
 func (c *SetCommand) Arguments() []command.Argument {
+	if c.flags != nil && c.flags.Parsed() {
+		if c.flags.Changed("login") || c.flags.Changed("password") || c.flags.Changed("account") {
+			return c.flagArguments()
+		}
+		if useStdin, _ := c.flags.GetBool("stdin"); useStdin {
+			return c.stdinArguments()
+		}
+	}
+
 	args := []command.Argument{}
 	args = append(args, command.Argument{
 		Name:     "name",
@@ -70,12 +85,20 @@ func (c *SetCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
 }
 
-func (c *SetCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"Set an entry in the .netrc file":           fmt.Sprintf("%s %s github.com username password", appName, c.Name()),
-		"Set an entry, reading password from stdin": fmt.Sprintf("echo \"$PW\" | %s %s github.com username --stdin", appName, c.Name()),
-		"Rotate the password on an existing entry":  fmt.Sprintf("%s %s github.com --password newpassword", appName, c.Name()),
+func (c *SetCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "Set an entry in the .netrc file",
+			Command:     fmt.Sprintf("%s %s github.com username password", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Set an entry, reading password from stdin",
+			Command:     fmt.Sprintf("echo \"$PW\" | %s %s github.com username --stdin", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Rotate the password on an existing entry",
+			Command:     fmt.Sprintf("%s %s github.com --password newpassword", c.AppName(), c.Name()),
+		},
 	}
 }
 
@@ -86,6 +109,7 @@ func (c *SetCommand) FlagSet() *pflag.FlagSet {
 	fs.String("login", "", "set the login field; other fields preserved if the entry exists")
 	fs.String("password", "", "set the password field; other fields preserved if the entry exists")
 	fs.String("account", "", "set the account field; pass an empty string to clear it")
+	c.flags = fs
 	return fs
 }
 
@@ -93,45 +117,23 @@ func (c *SetCommand) Name() string {
 	return "set"
 }
 
-func (c *SetCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
-}
-
 func (c *SetCommand) Synopsis() string {
 	return "Set an entry in the .netrc file"
 }
 
 func (c *SetCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
+	return command.Execute(c, args, c.run)
+}
 
+func (c *SetCommand) run(arguments map[string]command.Argument) error {
+	flags := c.flags
 	useStdin, _ := flags.GetBool("stdin")
 	loginChanged := flags.Changed("login")
 	passwordChanged := flags.Changed("password")
 	accountChanged := flags.Changed("account")
-	fieldFlagSet := loginChanged || passwordChanged || accountChanged
 
 	if useStdin && passwordChanged {
-		c.Ui.Error("--stdin and --password are mutually exclusive")
-		return 1
-	}
-
-	argDefs := c.Arguments()
-	switch {
-	case fieldFlagSet:
-		argDefs = c.flagArguments()
-	case useStdin:
-		argDefs = c.stdinArguments()
-	}
-
-	arguments, err := command.ParseArguments(flags.Args(), argDefs)
-	if err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
+		return errors.New("--stdin and --password are mutually exclusive")
 	}
 
 	positional := func(name string) (string, bool) {
@@ -149,18 +151,15 @@ func (c *SetCommand) Run(args []string) int {
 	netrcFlag, _ := flags.GetString("netrc-file")
 	netrcFile, err := resolveNetrcPath(netrcFlag)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 	if err := ensureNetrcExists(netrcFile); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	n, err := netrc.Parse(netrcFile)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	var machine *netrc.Machine
@@ -194,8 +193,7 @@ func (c *SetCommand) Run(args []string) int {
 	case useStdin:
 		password, err = readPasswordFromStdin(os.Stdin)
 		if err != nil {
-			c.Ui.Error(err.Error())
-			return 1
+			return err
 		}
 	case passwordPosSet:
 		password = passwordPos
@@ -216,14 +214,12 @@ func (c *SetCommand) Run(args []string) int {
 
 	if machine == nil {
 		if login == "" || password == "" {
-			c.Ui.Error(fmt.Sprintf("Cannot create new entry '%s' without login and password", name))
-			return 1
+			return fmt.Errorf("Cannot create new entry '%s' without login and password", name)
 		}
 		if name == defaultMachineName {
 			n, machine, err = getOrCreateDefault(n)
 			if err != nil {
-				c.Ui.Error(err.Error())
-				return 1
+				return err
 			}
 			machine.Set("login", login)
 			machine.Set("password", password)
@@ -240,12 +236,7 @@ func (c *SetCommand) Run(args []string) int {
 		machine.Set("account", account)
 	}
 
-	if err := n.Save(); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
-	}
-
-	return 0
+	return n.Save()
 }
 
 func readPasswordFromStdin(r io.Reader) (string, error) {

@@ -2,7 +2,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/jdxcode/netrc"
 	"github.com/josegonzalez/cli-skeleton/command"
@@ -12,6 +11,8 @@ import (
 
 type RenameCommand struct {
 	command.Meta
+
+	flags *pflag.FlagSet
 }
 
 func (c *RenameCommand) Help() string {
@@ -44,11 +45,16 @@ func (c *RenameCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
 }
 
-func (c *RenameCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"Rename an entry in the .netrc file":             fmt.Sprintf("%s %s old.example.com new.example.com", appName, c.Name()),
-		"Overwrite an existing destination with --force": fmt.Sprintf("%s %s old.example.com new.example.com --force", appName, c.Name()),
+func (c *RenameCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "Rename an entry in the .netrc file",
+			Command:     fmt.Sprintf("%s %s old.example.com new.example.com", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Overwrite an existing destination with --force",
+			Command:     fmt.Sprintf("%s %s old.example.com new.example.com --force", c.AppName(), c.Name()),
+		},
 	}
 }
 
@@ -56,6 +62,7 @@ func (c *RenameCommand) FlagSet() *pflag.FlagSet {
 	fs := c.Meta.FlagSet(c.Name(), command.FlagSetClient)
 	fs.String("netrc-file", "", "path to the netrc file (overrides $NETRC and ~/.netrc)")
 	fs.Bool("force", false, "overwrite the destination machine if it already exists")
+	c.flags = fs
 	return fs
 }
 
@@ -63,57 +70,40 @@ func (c *RenameCommand) Name() string {
 	return "rename"
 }
 
-func (c *RenameCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
-}
-
 func (c *RenameCommand) Synopsis() string {
 	return "Rename an entry in the .netrc file"
 }
 
 func (c *RenameCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
+	return command.Execute(c, args, c.run)
+}
 
-	arguments, err := c.ParsedArguments(flags.Args())
-	if err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
-
+func (c *RenameCommand) run(arguments map[string]command.Argument) error {
 	oldName := arguments["old-name"].StringValue()
 	newName := arguments["new-name"].StringValue()
-	force, _ := flags.GetBool("force")
+	force, _ := c.flags.GetBool("force")
 
-	netrcFlag, _ := flags.GetString("netrc-file")
+	netrcFlag, _ := c.flags.GetString("netrc-file")
 	netrcFile, err := resolveNetrcPath(netrcFlag)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 	if err := ensureNetrcExists(netrcFile); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	n, err := netrc.Parse(netrcFile)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	src := n.Machine(oldName)
 	if src == nil {
-		c.Ui.Error(fmt.Sprintf("Invalid machine '%s' specified", oldName))
-		return 1
+		return fmt.Errorf("Invalid machine '%s' specified", oldName)
 	}
 
 	if oldName == newName {
-		return 0
+		return nil
 	}
 
 	login := src.Get("login")
@@ -122,8 +112,7 @@ func (c *RenameCommand) Run(args []string) int {
 
 	if dst := n.Machine(newName); dst != nil {
 		if !force {
-			c.Ui.Error(fmt.Sprintf("Machine '%s' already exists, pass --force to overwrite", newName))
-			return 1
+			return fmt.Errorf("Machine '%s' already exists, pass --force to overwrite", newName)
 		}
 		c.Ui.Warn(fmt.Sprintf("Warning: overwriting existing machine '%s'", newName))
 		n.RemoveMachine(newName)
@@ -133,8 +122,7 @@ func (c *RenameCommand) Run(args []string) int {
 		var dst *netrc.Machine
 		n, dst, err = getOrCreateDefault(n)
 		if err != nil {
-			c.Ui.Error(err.Error())
-			return 1
+			return err
 		}
 		dst.Set("login", login)
 		dst.Set("password", password)
@@ -149,10 +137,5 @@ func (c *RenameCommand) Run(args []string) int {
 	}
 	n.RemoveMachine(oldName)
 
-	if err := n.Save(); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
-	}
-
-	return 0
+	return n.Save()
 }

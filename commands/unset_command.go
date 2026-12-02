@@ -2,7 +2,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/jdxcode/netrc"
 	"github.com/josegonzalez/cli-skeleton/command"
@@ -12,6 +11,8 @@ import (
 
 type UnsetCommand struct {
 	command.Meta
+
+	flags *pflag.FlagSet
 }
 
 func (c *UnsetCommand) Help() string {
@@ -39,16 +40,19 @@ func (c *UnsetCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
 }
 
-func (c *UnsetCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"Unset an entry in the .netrc file": fmt.Sprintf("%s %s github.com", appName, c.Name()),
+func (c *UnsetCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "Unset an entry in the .netrc file",
+			Command:     fmt.Sprintf("%s %s github.com", c.AppName(), c.Name()),
+		},
 	}
 }
 
 func (c *UnsetCommand) FlagSet() *pflag.FlagSet {
 	fs := c.Meta.FlagSet(c.Name(), command.FlagSetClient)
 	fs.String("netrc-file", "", "path to the netrc file (overrides $NETRC and ~/.netrc)")
+	c.flags = fs
 	return fs
 }
 
@@ -56,57 +60,36 @@ func (c *UnsetCommand) Name() string {
 	return "unset"
 }
 
-func (c *UnsetCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
-}
-
 func (c *UnsetCommand) Synopsis() string {
 	return "Unset an entry from the .netrc file"
 }
 
 func (c *UnsetCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
+	return command.Execute(c, args, c.run)
+}
 
-	arguments, err := c.ParsedArguments(flags.Args())
-	if err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
-
+func (c *UnsetCommand) run(arguments map[string]command.Argument) error {
 	name := arguments["name"].StringValue()
 
-	netrcFlag, _ := flags.GetString("netrc-file")
+	netrcFlag, _ := c.flags.GetString("netrc-file")
 	netrcFile, err := resolveNetrcPath(netrcFlag)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 	if err := ensureNetrcExists(netrcFile); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	n, err := netrc.Parse(netrcFile)
 	if err != nil {
-		c.Ui.Error(err.Error())
-		return 1
+		return err
 	}
 
 	machine := n.Machine(name)
 	if machine == nil {
-		return 0
+		return nil
 	}
 
 	n.RemoveMachine(name)
-	if err := n.Save(); err != nil {
-		c.Ui.Error(err.Error())
-		return 1
-	}
-
-	return 0
+	return n.Save()
 }
