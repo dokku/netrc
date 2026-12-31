@@ -31,11 +31,11 @@ teardown() {
   echo "output: $output"
   echo "status: $status"
   [[ "$status" -eq 0 ]]
-  for cmd in get list rename set unset version; do
+  for cmd in get list lsp macro-get macro-list macro-set macro-unset rename set unset version; do
     [[ "$output" == *"  $cmd "* ]]
   done
 
-  for cmd in get list rename set unset; do
+  for cmd in get list lsp macro-get macro-list macro-set macro-unset rename set unset; do
     run $NETRC_BIN help "$cmd"
     echo "output: $output"
     echo "status: $status"
@@ -705,15 +705,18 @@ password='longpassword'"
   assert_output_contains "--stdin and --password are mutually exclusive"
 }
 
-@test "(set) flag mode rejects new machine with missing login or password" {
+@test "(set) flag mode creates new machine with missing login or password" {
   run cp "fixtures/empty/.netrc" "$HOME/.netrc"
   assert_success
 
   run $NETRC_BIN set newhost.com --password pw
   echo "output: $output"
   echo "status: $status"
-  assert_failure
-  assert_output_contains "Cannot create new entry 'newhost.com' without login and password"
+  assert_success
+
+  run $NETRC_BIN get newhost.com --format json
+  assert_success
+  assert_output "$(printf '{\n  "login": "",\n  "password": "pw"\n}')"
 
   run $NETRC_BIN set newhost.com --login user --password pw
   echo "output: $output"
@@ -1338,15 +1341,18 @@ password='longpassword'"
   assert_output "user:pw"
 }
 
-@test "(set) default block create requires login and password" {
+@test "(set) default block create without login" {
   run cp "fixtures/empty/.netrc" "$HOME/.netrc"
   assert_success
 
   run $NETRC_BIN set default --password pw
   echo "output: $output"
   echo "status: $status"
-  assert_failure
-  assert_output_contains "Cannot create new entry 'default' without login and password"
+  assert_success
+
+  run $NETRC_BIN get default --field password
+  assert_success
+  assert_output "pw"
 }
 
 @test "(unset) default block from mixed" {
@@ -1528,6 +1534,197 @@ password='longpassword'"
   echo "status: $status"
   assert_success
   assert_output "default"
+}
+
+@test "(macro-list) lists macros without treating their bodies as machines" {
+  run cp "fixtures/macdef/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN macro-list
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output "init"
+
+  run $NETRC_BIN macro-list --format json
+  assert_success
+  assert_output "$(printf '[\n  {\n    "name": "init",\n    "body": "machine notamachine login x\\nbinary\\n"\n  }\n]')"
+
+  run $NETRC_BIN list
+  assert_success
+  assert_output "heroku.com"
+}
+
+@test "(macro-get) prints a macro body" {
+  run cp "fixtures/macdef/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN macro-get init
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output "$(printf 'machine notamachine login x\nbinary')"
+
+  run $NETRC_BIN macro-get missing
+  assert_failure
+  assert_output_contains "Invalid macro 'missing' specified"
+}
+
+@test "(macro-set) adds and replaces macros" {
+  run cp "fixtures/valid/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN macro-set init binary
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output_not_exists
+
+  run bash -c "printf 'ascii\nput file\n' | $NETRC_BIN macro-set init --stdin"
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+
+  run cat "$HOME/.netrc"
+  assert_success
+  assert_output "$(printf 'machine heroku.com\n  login username\n  password longpassword\nmacdef init\nascii\nput file\n')"
+
+  run $NETRC_BIN get heroku.com --field password
+  assert_success
+  assert_output "longpassword"
+}
+
+@test "(macro-set) rejects invalid input" {
+  run cp "fixtures/valid/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN macro-set init $'a\n\nb'
+  echo "output: $output"
+  echo "status: $status"
+  assert_failure
+  assert_output_contains "an empty line would end the macro early"
+
+  run $NETRC_BIN macro-set init
+  assert_failure
+  assert_output_contains "a macro body is required"
+
+  run bash -c "echo x | $NETRC_BIN macro-set init body --stdin"
+  assert_failure
+  assert_output_contains "mutually exclusive"
+
+  run cat "$HOME/.netrc"
+  assert_success
+  assert_output "$(cat fixtures/valid/.netrc)"
+}
+
+@test "(macro-unset) removes a macro and keeps the rest" {
+  run cp "fixtures/macdef/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN macro-unset init
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+
+  run cat "$HOME/.netrc"
+  assert_success
+  assert_output "$(printf '# shared credentials\nmachine heroku.com\n  login username # the heroku user\n  password longpassword\n')"
+
+  run $NETRC_BIN macro-unset init
+  assert_success
+  assert_output_not_exists
+}
+
+@test "(set) keeps macros and comments intact" {
+  run cp "fixtures/macdef/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN set heroku.com --password "two words"
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+
+  run cat "$HOME/.netrc"
+  assert_success
+  assert_output "$(sed 's/  password longpassword/  password "two words"/' fixtures/macdef/.netrc)"
+
+  run $NETRC_BIN get heroku.com --field password
+  assert_success
+  assert_output "two words"
+
+  run $NETRC_BIN unset heroku.com
+  assert_success
+
+  run $NETRC_BIN macro-get init
+  assert_success
+  assert_output "$(printf 'machine notamachine login x\nbinary')"
+}
+
+@test "(set) hash-leading password is not a comment" {
+  run cp "fixtures/valid/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN set heroku.com --password "#secret"
+  assert_success
+
+  run $NETRC_BIN get heroku.com --field password
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output "#secret"
+}
+
+@test "(rename) renames in place and keeps comments" {
+  run cp "fixtures/macdef/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN rename heroku.com HEROKU.com
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output_not_exists
+
+  run cat "$HOME/.netrc"
+  assert_success
+  assert_output "$(sed 's/machine heroku.com/machine HEROKU.com/' fixtures/macdef/.netrc)"
+}
+
+@test "(get) machine names match case-insensitively" {
+  run cp "fixtures/valid/.netrc" "$HOME/.netrc"
+  assert_success
+
+  run $NETRC_BIN get HEROKU.COM --field login
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output "username"
+}
+
+@test "(get) malformed file is an error" {
+  printf 'machine heroku.com\n  login username\n  password "unterminated\n' >"$HOME/.netrc"
+
+  run $NETRC_BIN get heroku.com
+  echo "output: $output"
+  echo "status: $status"
+  assert_failure
+  assert_output_contains "unterminated quoted string"
+}
+
+@test "(lsp) serves a session over stdio" {
+  init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}'
+  shutdown='{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
+  exit_msg='{"jsonrpc":"2.0","method":"exit"}'
+  input=""
+  for msg in "$init" "$shutdown" "$exit_msg"; do
+    input+="Content-Length: ${#msg}"$'\r\n\r\n'"$msg"
+  done
+
+  run bash -c "printf '%s' '$input' | $NETRC_BIN lsp --stdio"
+  echo "output: $output"
+  echo "status: $status"
+  assert_success
+  assert_output_contains '"documentFormattingProvider":true'
+  assert_output_contains '"id":2,"result":null'
 }
 
 # test functions
