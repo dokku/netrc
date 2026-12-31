@@ -3,7 +3,7 @@ package commands
 import (
 	"fmt"
 
-	"github.com/jdxcode/netrc"
+	"github.com/dokku/go-netrc"
 	"github.com/josegonzalez/cli-skeleton/command"
 	"github.com/posener/complete"
 	"github.com/spf13/pflag"

@@ -10,21 +10,24 @@ OS packages are also available via [packagecloud](https://packagecloud.io/dokku/
 
 ## Usage
 
-> Warning: Macro setting is currently unhandled
-
 ```text
 USAGE
   netrc <command> [flags]
 
 COMMANDS
-  completion   Print or install the shell completion script
-  examples     Show examples for every command
-  get          Get an entry from the .netrc file
-  list         List machines in the .netrc file
-  rename       Rename an entry in the .netrc file
-  set          Set an entry in the .netrc file
-  unset        Unset an entry from the .netrc file
-  version      Return the version of the binary
+  completion    Print or install the shell completion script
+  examples      Show examples for every command
+  get           Get an entry from the .netrc file
+  list          List machines in the .netrc file
+  lsp           Run a language server for netrc files over stdio
+  macro-get     Print a macro from the .netrc file
+  macro-list    List macros in the .netrc file
+  macro-set     Set a macro in the .netrc file
+  macro-unset   Unset a macro from the .netrc file
+  rename        Rename an entry in the .netrc file
+  set           Set an entry in the .netrc file
+  unset         Unset an entry from the .netrc file
+  version       Return the version of the binary
 
 OPTIONS
   -h, --help      show help for the app or a command
@@ -108,7 +111,7 @@ netrc set github.com --login newuser
 netrc set github.com --account ""           # clears the account field
 ```
 
-`--password` and `--stdin` are mutually exclusive. Creating a brand-new entry via flag mode requires both `--login` and `--password` (the underlying file format does not round-trip empty values for these fields).
+`--password` and `--stdin` are mutually exclusive. Empty values are allowed and are written as `""`, so a new entry can be created without a login or password. `--account ""` removes the account line.
 
 ### rename
 
@@ -116,7 +119,7 @@ netrc set github.com --account ""           # clears the account field
 netrc rename <old-name> <new-name> [--force] [--netrc-file PATH]
 ```
 
-Renames a machine, copying all of its fields (`login`, `password`, `account`) to the new name. This avoids the `unset` + `set` workaround, which forces the caller to know and re-supply every field.
+Renames a machine in place, keeping its fields (`login`, `password`, `account`), comments and position in the file. This avoids the `unset` + `set` workaround, which forces the caller to know and re-supply every field.
 
 ```text
 netrc rename old.example.com new.example.com
@@ -144,3 +147,43 @@ netrc list --include-default
 ```
 
 `default` is reserved by the file format and cannot be used as a regular `machine` name; the parser would interpret it as the default block.
+
+### macros
+
+`.netrc` files can define ftp macros with `macdef`. A macro's body starts on the line after `macdef <name>` and ends at the first empty line.
+
+```text
+netrc macro-list [--format=text|json] [--netrc-file PATH]
+netrc macro-get <name> [--netrc-file PATH]
+netrc macro-set <name> [body] [--stdin] [--netrc-file PATH]
+netrc macro-unset <name> [--netrc-file PATH]
+```
+
+`macro-set` adds a macro or replaces the body of an existing one. Pass a multi-line body with `--stdin`:
+
+```console
+$ printf 'binary\nput file.tar\n' | netrc macro-set upload --stdin
+$ netrc macro-get upload
+binary
+put file.tar
+```
+
+A body cannot contain an empty line, since that would end the macro early.
+
+### file format
+
+Files are parsed the way curl reads them, using [go-netrc](https://github.com/dokku/go-netrc). Keywords are case-insensitive, `login` and `password` always take the next token as their value (so `password #secret` is a password, not a comment), values with spaces can be quoted (`password "two words"`), and machine names match case-insensitively. Edits keep the rest of the file, including comments and formatting, unchanged.
+
+### lsp
+
+```text
+netrc lsp
+```
+
+Runs a language server for netrc files over stdin and stdout, for editors that support the Language Server Protocol. It offers diagnostics, keyword completion, hover, a document outline, semantic highlighting and formatting. For example, in Neovim:
+
+```lua
+vim.filetype.add({ filename = { [".netrc"] = "netrc" } })
+vim.lsp.config("netrc", { cmd = { "netrc", "lsp" }, filetypes = { "netrc" } })
+vim.lsp.enable("netrc")
+```

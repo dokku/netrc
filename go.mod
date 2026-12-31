@@ -1,9 +1,9 @@
 module netrc
 
-go 1.26.0
+go 1.27.0
 
 require (
-	github.com/jdxcode/netrc v1.0.0
+	github.com/dokku/go-netrc v0.0.0-20261231135832-e289e8943284
 	github.com/josegonzalez/cli-skeleton v0.27.2
 	github.com/mitchellh/cli v1.1.5
 	github.com/posener/complete v1.2.3

@@ -3,7 +3,7 @@ package commands
 import (
 	"fmt"
 
-	"github.com/jdxcode/netrc"
+	"github.com/dokku/go-netrc"
 	"github.com/josegonzalez/cli-skeleton/command"
 	"github.com/posener/complete"
 	"github.com/spf13/pflag"
@@ -110,12 +110,23 @@ func (c *RenameCommand) run(arguments map[string]command.Argument) error {
 	password := src.Get("password")
 	account := src.Get("account")
 
-	if dst := n.Machine(newName); dst != nil {
+	// Machine names match case-insensitively, so a rename that only changes
+	// case finds the source as the destination.
+	if dst := n.Machine(newName); dst != nil && dst != src {
 		if !force {
 			return fmt.Errorf("Machine '%s' already exists, pass --force to overwrite", newName)
 		}
 		c.Ui.Warn(fmt.Sprintf("Warning: overwriting existing machine '%s'", newName))
-		n.RemoveMachine(newName)
+		n.AST().Remove(dst.Node())
+	}
+
+	if !src.IsDefault && newName != defaultMachineName {
+		// Rename in place, keeping the entry's position, comments and any
+		// other properties.
+		if err := src.Node().SetName(newName); err != nil {
+			return err
+		}
+		return n.Save()
 	}
 
 	if newName == defaultMachineName {
@@ -135,7 +146,7 @@ func (c *RenameCommand) run(arguments map[string]command.Argument) error {
 			n.Machine(newName).Set("account", account)
 		}
 	}
-	n.RemoveMachine(oldName)
+	n.AST().Remove(src.Node())
 
 	return n.Save()
 }

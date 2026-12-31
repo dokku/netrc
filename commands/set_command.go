@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jdxcode/netrc"
+	"github.com/dokku/go-netrc"
 	"github.com/josegonzalez/cli-skeleton/command"
 	"github.com/posener/complete"
 	"github.com/spf13/pflag"
@@ -213,9 +213,6 @@ func (c *SetCommand) run(arguments map[string]command.Argument) error {
 	}
 
 	if machine == nil {
-		if login == "" || password == "" {
-			return fmt.Errorf("Cannot create new entry '%s' without login and password", name)
-		}
 		if name == defaultMachineName {
 			n, machine, err = getOrCreateDefault(n)
 			if err != nil {
@@ -233,7 +230,11 @@ func (c *SetCommand) run(arguments map[string]command.Argument) error {
 	}
 
 	if accountTouched {
-		machine.Set("account", account)
+		if account == "" {
+			machine.Unset("account")
+		} else {
+			machine.Set("account", account)
+		}
 	}
 
 	return n.Save()
