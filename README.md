@@ -180,10 +180,99 @@ Files are parsed the way curl reads them, using [go-netrc](https://github.com/do
 netrc lsp
 ```
 
-Runs a language server for netrc files over stdin and stdout, for editors that support the Language Server Protocol. It offers diagnostics with quick fixes, refactorings, completion, hover, signature help, go to definition, references, highlights, rename, document and workspace symbols, folding, selection ranges, semantic highlighting, inlay hints, document links, and document, range and on-type formatting. See [go-netrc](https://github.com/dokku/go-netrc#language-server) for details. For example, in Neovim:
+Runs a language server for netrc files over stdin and stdout, for editors that support the Language Server Protocol. It offers diagnostics with quick fixes, refactorings, completion, hover, signature help, go to definition, references, highlights, rename, document and workspace symbols, folding, selection ranges, semantic highlighting, inlay hints, document links, and document, range and on-type formatting. See [go-netrc](https://github.com/dokku/go-netrc#language-server) for details.
+
+Any editor whose language client can start a command over stdio can use it. The `netrc` binary must be on the editor's `PATH`. Configuration for some popular editors follows.
+
+#### Neovim
+
+Neovim detects `.netrc` files as the `netrc` filetype. On Neovim 0.11 and later, add this to `init.lua`:
 
 ```lua
-vim.filetype.add({ filename = { [".netrc"] = "netrc" } })
 vim.lsp.config("netrc", { cmd = { "netrc", "lsp" }, filetypes = { "netrc" } })
 vim.lsp.enable("netrc")
 ```
+
+#### Vim
+
+Vim detects `.netrc` files as the `netrc` filetype. With [vim-lsp](https://github.com/prabirshrestha/vim-lsp):
+
+```vim
+if executable('netrc')
+  au User lsp_setup call lsp#register_server({
+    \ 'name': 'netrc',
+    \ 'cmd': {server_info->['netrc', 'lsp']},
+    \ 'allowlist': ['netrc'],
+    \ })
+endif
+```
+
+With [yegappan/lsp](https://github.com/yegappan/lsp):
+
+```vim
+call LspAddServer([#{name: 'netrc', filetype: ['netrc'], path: 'netrc', args: ['lsp']}])
+```
+
+With [coc.nvim](https://github.com/neoclide/coc.nvim), in `coc-settings.json`:
+
+```json
+{
+  "languageserver": {
+    "netrc": {
+      "command": "netrc",
+      "args": ["lsp"],
+      "filetypes": ["netrc"]
+    }
+  }
+}
+```
+
+#### Emacs
+
+Emacs has no major mode for netrc files, so define one first:
+
+```elisp
+(define-derived-mode netrc-mode prog-mode "netrc")
+(add-to-list 'auto-mode-alist '("/[._]netrc\\'" . netrc-mode))
+```
+
+With Eglot, which ships with Emacs 29 and later:
+
+```elisp
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(netrc-mode "netrc" "lsp")))
+(add-hook 'netrc-mode-hook #'eglot-ensure)
+```
+
+With [lsp-mode](https://github.com/emacs-lsp/lsp-mode):
+
+```elisp
+(with-eval-after-load 'lsp-mode
+  (add-to-list 'lsp-language-id-configuration '(netrc-mode . "netrc"))
+  (lsp-register-client
+   (make-lsp-client :new-connection (lsp-stdio-connection '("netrc" "lsp"))
+                    :activation-fn (lsp-activate-on "netrc")
+                    :server-id 'netrc)))
+(add-hook 'netrc-mode-hook #'lsp-deferred)
+```
+
+#### Helix
+
+Add this to `~/.config/helix/languages.toml`:
+
+```toml
+[language-server.netrc]
+command = "netrc"
+args = ["lsp"]
+
+[[language]]
+name = "netrc"
+scope = "source.netrc"
+file-types = [{ glob = ".netrc" }, { glob = "_netrc" }]
+comment-token = "#"
+language-servers = ["netrc"]
+```
+
+#### JetBrains IDEs
+
+Install the [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin. Then, under Languages & Frameworks > Language Servers, add a new server with the command `netrc lsp`, and on its Mappings tab add a file name pattern for `.netrc`.
