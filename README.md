@@ -180,7 +180,7 @@ Files are parsed the way curl reads them, using [go-netrc](https://github.com/do
 netrc lsp
 ```
 
-Runs a language server for netrc files over stdin and stdout, for editors that support the Language Server Protocol. It offers diagnostics, keyword completion, hover, a document outline, semantic highlighting and formatting. For example, in Neovim:
+Runs a language server for netrc files over stdin and stdout, for editors that support the Language Server Protocol. It offers diagnostics with quick fixes, refactorings, completion, hover, signature help, go to definition, references, highlights, rename, document and workspace symbols, folding, selection ranges, semantic highlighting, inlay hints, document links, and document, range and on-type formatting. See [go-netrc](https://github.com/dokku/go-netrc#language-server) for details. For example, in Neovim:
 
 ```lua
 vim.filetype.add({ filename = { [".netrc"] = "netrc" } })
