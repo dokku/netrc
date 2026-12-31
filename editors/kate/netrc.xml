@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE language>
+<!-- Syntax for netrc files, following the grammar curl uses to read them. -->
+<language name="netrc" section="Configuration" version="1" kateversion="5.79" extensions=".netrc;_netrc;*.netrc" license="MIT">
+  <highlighting>
+    <contexts>
+      <!-- A keyword is expected. Comments only start here, so `password #x` is a value. -->
+      <context name="Keyword" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces/>
+        <DetectChar attribute="Comment" context="Comment" char="#"/>
+        <RegExpr attribute="Keyword" context="MachineName" String="machine(?!\S)" insensitive="true"/>
+        <RegExpr attribute="Keyword" context="#stay" String="default(?!\S)" insensitive="true"/>
+        <RegExpr attribute="Keyword" context="Value" String="(login|password|account)(?!\S)" insensitive="true"/>
+        <RegExpr attribute="Keyword" context="MacroName" String="macdef(?!\S)" insensitive="true"/>
+        <RegExpr attribute="Error" context="#stay" String="\S+"/>
+      </context>
+      <context name="Comment" attribute="Comment" lineEndContext="#pop"/>
+      <context name="MachineName" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces/>
+        <DetectChar attribute="Machine" context="#pop!MachineQuoted" char="&quot;"/>
+        <RegExpr attribute="Machine" context="#pop" String="\S+"/>
+      </context>
+      <context name="MachineQuoted" attribute="Machine" lineEndContext="#pop">
+        <IncludeRules context="QuotedBody"/>
+      </context>
+      <context name="Value" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces/>
+        <DetectChar attribute="String" context="#pop!ValueQuoted" char="&quot;"/>
+        <RegExpr attribute="Value" context="#pop" String="\S+"/>
+      </context>
+      <context name="ValueQuoted" attribute="String" lineEndContext="#pop">
+        <IncludeRules context="QuotedBody"/>
+      </context>
+      <context name="QuotedBody" attribute="String" lineEndContext="#pop">
+        <RegExpr attribute="Escape" context="#stay" String="\\."/>
+        <DetectChar attribute="String" context="#pop" char="&quot;"/>
+      </context>
+      <!-- The rest of the macdef line is ignored, then the body runs to the first empty line. -->
+      <context name="MacroName" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces/>
+        <RegExpr attribute="Macro" context="#pop!MacroLine" String="\S+"/>
+      </context>
+      <context name="MacroLine" attribute="Normal Text" lineEndContext="#pop!MacroBody"/>
+      <context name="MacroBody" attribute="Macro Body" lineEndContext="#stay" lineEmptyContext="#pop"/>
+    </contexts>
+    <itemDatas>
+      <itemData name="Normal Text" defStyleNum="dsNormal"/>
+      <itemData name="Comment" defStyleNum="dsComment"/>
+      <itemData name="Keyword" defStyleNum="dsKeyword"/>
+      <itemData name="Machine" defStyleNum="dsFunction"/>
+      <itemData name="Value" defStyleNum="dsString"/>
+      <itemData name="String" defStyleNum="dsString"/>
+      <itemData name="Escape" defStyleNum="dsSpecialChar"/>
+      <itemData name="Macro" defStyleNum="dsFunction"/>
+      <itemData name="Macro Body" defStyleNum="dsVerbatimString"/>
+      <itemData name="Error" defStyleNum="dsError"/>
+    </itemDatas>
+  </highlighting>
+  <general>
+    <comments>
+      <comment name="singleLine" start="#"/>
+    </comments>
+    <keywords casesensitive="0"/>
+  </general>
+</language>
