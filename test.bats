@@ -1701,7 +1701,7 @@ password='longpassword'"
 }
 
 @test "(get) malformed file is an error" {
-  printf 'machine heroku.com\n  login username\n  password "unterminated\n' > "$HOME/.netrc"
+  printf 'machine heroku.com\n  login username\n  password "unterminated\n' >"$HOME/.netrc"
 
   run $NETRC_BIN get heroku.com
   echo "output: $output"
