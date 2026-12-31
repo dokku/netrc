@@ -276,3 +276,34 @@ language-servers = ["netrc"]
 #### JetBrains IDEs
 
 Install the [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin. Then, under Languages & Frameworks > Language Servers, add a new server with the command `netrc lsp`, and on its Mappings tab add a file name pattern for `.netrc`.
+
+#### Kate
+
+Copy [`editors/kate/netrc.xml`](editors/kate/netrc.xml) into the `org.kde.syntax-highlighting/syntax` folder in your data directory (`~/.local/share` on Linux, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows) and restart Kate. Then, under Settings > Configure Kate > LSP Client > User Server Settings, add:
+
+```json
+{
+  "servers": {
+    "netrc": {
+      "command": ["netrc", "lsp"],
+      "highlightingModeRegex": "^netrc$"
+    }
+  }
+}
+```
+
+#### Sublime Text
+
+Copy [`editors/sublime-text/netrc.sublime-syntax`](editors/sublime-text/netrc.sublime-syntax) into your `Packages/User` folder (Preferences > Browse Packages). Install the [LSP](https://packagecontrol.io/packages/LSP) package, then under Preferences > Package Settings > LSP > Settings add:
+
+```json
+{
+  "clients": {
+    "netrc": {
+      "enabled": true,
+      "command": ["netrc", "lsp"],
+      "selector": "source.netrc"
+    }
+  }
+}
+```

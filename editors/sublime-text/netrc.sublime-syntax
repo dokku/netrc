@@ -1,0 +1,89 @@
+%YAML 1.2
+---
+# Syntax for netrc files, following the grammar curl uses to read them.
+# See https://www.sublimetext.com/docs/syntax.html
+name: netrc
+scope: source.netrc
+version: 2
+file_extensions:
+  - netrc
+hidden_file_extensions:
+  - .netrc
+  - _netrc
+
+variables:
+  end: '(?!\S)'
+
+contexts:
+  # A keyword is expected. Comments only start here, so `password #x` is a value.
+  main:
+    - match: '#'
+      scope: punctuation.definition.comment.netrc
+      push: comment
+    - match: '(?i:machine){{end}}'
+      scope: keyword.other.machine.netrc
+      push: machine-name
+    - match: '(?i:default){{end}}'
+      scope: keyword.other.default.netrc
+    - match: '(?i:login|password|account){{end}}'
+      scope: keyword.other.property.netrc
+      push: value
+    - match: '(?i:macdef){{end}}'
+      scope: keyword.other.macdef.netrc
+      push: macro-name
+    - match: '\S+'
+      scope: invalid.illegal.unknown-token.netrc
+
+  comment:
+    - meta_scope: comment.line.number-sign.netrc
+    - match: '$\n?'
+      pop: 1
+
+  machine-name:
+    - match: '"'
+      scope: punctuation.definition.string.begin.netrc
+      set: [machine-quoted]
+    - match: '\S+'
+      scope: entity.name.section.netrc
+      pop: 1
+
+  machine-quoted:
+    - meta_scope: entity.name.section.netrc
+    - include: quoted-body
+
+  value:
+    - match: '"'
+      scope: punctuation.definition.string.begin.netrc
+      set: [value-quoted]
+    - match: '\S+'
+      scope: string.unquoted.netrc
+      pop: 1
+
+  value-quoted:
+    - meta_scope: string.quoted.double.netrc
+    - include: quoted-body
+
+  quoted-body:
+    - match: '\\.'
+      scope: constant.character.escape.netrc
+    - match: '"'
+      scope: punctuation.definition.string.end.netrc
+      pop: 1
+    - match: '$\n?'
+      scope: invalid.illegal.unterminated-string.netrc
+      pop: 1
+
+  # The rest of the macdef line is ignored, then the body runs to the first empty line.
+  macro-name:
+    - match: '\S+'
+      scope: entity.name.function.macro.netrc
+      set: macro-line
+
+  macro-line:
+    - match: '.*\n?'
+      set: macro-body
+
+  macro-body:
+    - meta_content_scope: meta.macro.body.netrc
+    - match: '^\r?\n'
+      pop: 1
